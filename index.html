@@ -1,0 +1,1660 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JTBD Interview Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="prompts.js"></script>
+  <style>
+    :root {
+      --bg: #f8f9fb;
+      --surface: #ffffff;
+      --border: #e8eaed;
+      --text-primary: #1a1d21;
+      --text-secondary: #5f6368;
+      --text-muted: #9aa0a6;
+      --accent: #1a73e8;
+      --accent-light: #e8f0fe;
+      --accent-dark: #1557b0;
+      --green: #34a853;
+      --green-light: #e6f4ea;
+      --amber: #f9ab00;
+      --amber-light: #fef7e0;
+    }
+    body { background: var(--bg); color: var(--text-primary); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+
+    /* Stepper — блоки интервью */
+    .stepper { display: flex; align-items: center; gap: 0; }
+    .step { display: flex; align-items: center; cursor: pointer; padding: 6px 12px; border-radius: 8px; transition: all 0.15s; white-space: nowrap; }
+    .step:hover { background: #f1f3f4; }
+    .step-num { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; margin-right: 6px; flex-shrink: 0; }
+    .step.pending .step-num { background: #f1f3f4; color: var(--text-muted); }
+    .step.active .step-num { background: var(--accent); color: white; }
+    .step.done .step-num { background: var(--green); color: white; }
+    .step-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .step.active .step-label { color: var(--accent); font-weight: 600; }
+    .step.done .step-label { color: var(--green); }
+    .step-line { width: 16px; height: 1px; background: var(--border); flex-shrink: 0; }
+
+    .card-field { font-size: 14px; }
+    .card-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; font-weight: 500; }
+    .card-value { color: var(--text-primary); background: #f8f9fb; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-height: 32px; font-size: 13px; transition: border-color 0.15s, background 0.15s; outline: none; }
+    .card-value:focus { border-color: var(--accent); background: white; }
+    .card-value.filled { background: var(--accent-light); border-color: #c5ddf8; color: var(--text-primary); }
+
+    #transcript { scroll-behavior: smooth; }
+    .msg-respondent { background: #f0f6ff; border-left: 3px solid var(--accent); }
+    .msg-interviewer { background: #f8f9fb; border-left: 3px solid var(--border); }
+    .msg-ai { background: var(--amber-light); border-left: 3px solid var(--amber); }
+
+    .pulse { animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    /* Panel */
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .panel-header { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+    /* Buttons */
+    .btn-primary { background: var(--accent); color: white; border: none; border-radius: 10px; padding: 10px 20px; font-weight: 500; font-size: 14px; cursor: pointer; transition: background 0.15s; }
+    .btn-primary:hover { background: var(--accent-dark); }
+    .btn-secondary { background: white; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; transition: all 0.15s; }
+    .btn-secondary:hover { border-color: #bdc1c6; background: #f8f9fb; }
+  </style>
+</head>
+<body style="background: var(--bg); min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+
+<!-- Модальное окно ввода API ключа -->
+<div id="apiModal" class="fixed inset-0 flex items-center justify-center z-50" style="background: rgba(0,0,0,0.35);">
+  <div style="background: var(--surface); border-radius: 16px; padding: 32px; max-width: 480px; width: 100%; margin: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.12);">
+    <div style="font-size: 20px; font-weight: 700; color: var(--text-primary); margin-bottom: 2px;">JTBD Interview</div>
+    <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 24px;">Гайд Фогая v3.3</div>
+
+    <!-- API ключ -->
+    <label style="display: block; font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-bottom: 6px;">OpenAI API Key</label>
+    <input
+      id="apiKeyInput"
+      type="password"
+      placeholder="sk-proj-... или sk-..."
+      style="width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; outline: none; margin-bottom: 12px; transition: border-color 0.15s; box-sizing: border-box;"
+      onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"
+    />
+    <div class="flex gap-2" style="margin-bottom: 20px;">
+      <button id="modelBtn-gpt4o" onclick="selectModel('gpt-4o')" style="flex: 1; font-size: 13px; padding: 8px; border-radius: 8px; border: 2px solid var(--accent); background: var(--accent-light); color: var(--accent); font-weight: 500; cursor: pointer;">gpt-4o</button>
+      <button id="modelBtn-gpt4omini" onclick="selectModel('gpt-4o-mini')" style="flex: 1; font-size: 13px; padding: 8px; border-radius: 8px; border: 2px solid var(--border); background: white; color: var(--text-muted); cursor: pointer;">gpt-4o-mini</button>
+    </div>
+
+    <div style="border-top: 1px solid var(--border); padding-top: 20px; margin-bottom: 20px;">
+      <div style="font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 12px;">Контекст интервью</div>
+
+      <!-- Сценарий навигации -->
+      <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Что мы знаем про респондента?</label>
+      <div class="grid grid-cols-2 gap-2" style="margin-bottom: 16px;">
+        <button
+          id="scenarioBtn-job"
+          onclick="selectScenario('job')"
+          style="text-align: left; padding: 10px 12px; border-radius: 8px; border: 2px solid var(--accent); background: var(--accent-light); font-size: 12px; cursor: pointer;"
+        >
+          <div style="font-weight: 600; color: var(--accent); margin-bottom: 2px;">Знаем работу</div>
+          <div style="color: #5b9bef;">Не знаем решение</div>
+        </button>
+        <button
+          id="scenarioBtn-solution"
+          onclick="selectScenario('solution')"
+          style="text-align: left; padding: 10px 12px; border-radius: 8px; border: 2px solid var(--border); background: white; font-size: 12px; cursor: pointer;"
+        >
+          <div style="font-weight: 600; color: var(--text-secondary); margin-bottom: 2px;">Знаем решение</div>
+          <div style="color: var(--text-muted);">Не знаем работу</div>
+        </button>
+      </div>
+
+      <!-- Гипотеза работы -->
+      <div id="fieldJobHypothesis">
+        <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;">Гипотеза работы <span style="color: var(--text-muted);">(что хочет сделать клиент)</span></label>
+        <input
+          id="inputJobHypothesis"
+          type="text"
+          placeholder="например: оплачивать покупки в Таиланде"
+          style="width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; margin-bottom: 12px; box-sizing: border-box;"
+          onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"
+        />
+      </div>
+
+      <!-- Текущее решение клиента -->
+      <div id="fieldSolution" class="hidden">
+        <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;">Решение респондента <span style="color: var(--text-muted);">(чем пользуется)</span></label>
+        <input
+          id="inputSolution"
+          type="text"
+          placeholder="например: обменник через иностранную карту"
+          style="width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; margin-bottom: 12px; box-sizing: border-box;"
+          onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"
+        />
+      </div>
+
+      <!-- Имя респондента -->
+      <label style="display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;">Имя респондента <span style="color: var(--text-muted);">(необязательно)</span></label>
+      <input
+        id="inputRespondentName"
+        type="text"
+        placeholder="например: Алексей"
+        style="width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; box-sizing: border-box;"
+        onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"
+      />
+    </div>
+
+    <!-- Контекст продукта -->
+    <div style="border-top: 1px solid var(--border); padding-top: 20px; margin-bottom: 20px;">
+      <div style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">Контекст продукта <span style="font-weight: 400; font-size: 12px; color: var(--text-muted);">(необязательно)</span></div>
+      <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">AI будет учитывать при выборе вопросов.</div>
+      <textarea
+        id="inputProductContext"
+        rows="3"
+        placeholder="Опишите ваш продукт, рынок и гипотезы работ. Например: SaaS для фрилансеров, рынок — удалённые команды."
+        style="width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; resize: none; box-sizing: border-box;"
+        onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"
+      ></textarea>
+    </div>
+
+    <button onclick="startSession()" class="btn-primary" style="width: 100%; padding: 12px;">
+      Начать интервью
+    </button>
+  </div>
+</div>
+
+<!-- Основной интерфейс -->
+<div id="app" class="hidden max-w-7xl mx-auto p-4">
+
+  <!-- Хедер -->
+  <div class="flex items-center justify-between mb-3" style="padding: 0 2px;">
+    <div class="flex items-center gap-2">
+      <div style="font-size: 15px; font-weight: 700; color: var(--text-primary);">JTBD</div>
+      <div style="font-size: 12px; color: var(--text-muted);">Фогай v3.3</div>
+    </div>
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-1.5">
+        <div id="statusDot" style="width: 6px; height: 6px; border-radius: 50%; background: #dadce0;"></div>
+        <div id="statusText" style="font-size: 12px; color: var(--text-muted);">Готов</div>
+      </div>
+      <button onclick="exportCard()" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;">Экспорт</button>
+    </div>
+  </div>
+
+  <!-- Прогресс — горизонтальный степпер -->
+  <div class="panel mb-3" style="padding: 8px 12px;">
+    <div class="stepper">
+      <div class="step active" data-block="block0_greeting" onclick="switchBlock('block0_greeting')">
+        <div class="step-num">0</div><div class="step-label">Знакомство</div>
+      </div><div class="step-line"></div>
+      <div class="step pending" data-block="block1_qualification" onclick="switchBlock('block1_qualification')">
+        <div class="step-num">1</div><div class="step-label">Квалификация</div>
+      </div><div class="step-line"></div>
+      <div class="step pending" data-block="block2_navigation" onclick="switchBlock('block2_navigation')">
+        <div class="step-num">2</div><div class="step-label">Навигация</div>
+      </div><div class="step-line"></div>
+      <div class="step pending" data-block="block3_deepdive" onclick="switchBlock('block3_deepdive')">
+        <div class="step-num">3</div><div class="step-label">Глубина</div>
+      </div><div class="step-line"></div>
+      <div class="step pending" data-block="block4_timeline" onclick="switchBlock('block4_timeline')">
+        <div class="step-num">4</div><div class="step-label">Таймлайн</div>
+      </div><div class="step-line"></div>
+      <div class="step pending" data-block="block7_close" onclick="switchBlock('block7_close')">
+        <div class="step-num">7</div><div class="step-label">Закрытие</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Панель нескольких решений (скрыта пока нет сигнала multiple_solutions) -->
+  <div id="solutionsTabs" class="hidden" style="background: var(--amber-light); border: 1px solid #fde293; border-radius: 12px; padding: 8px 12px; margin-bottom: 8px;"></div>
+
+  <!-- Граф работ — навигация (появляется после Deep Dive) -->
+  <div id="graphNav" class="hidden" style="background: #f0f6ff; border: 1px solid #c5ddf8; border-radius: 12px; padding: 10px 14px; margin-bottom: 8px;">
+    <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">Граф работ — куда копать?</div>
+    <div id="graphNavButtons" class="flex flex-wrap gap-2"></div>
+  </div>
+
+  <div class="grid grid-cols-12 gap-4">
+
+    <!-- ЛЕВАЯ КОЛОНКА: Транскрипт + управление -->
+    <div class="col-span-7 flex flex-col gap-3">
+
+      <!-- Блок текущего вопроса (AI подсказка) -->
+      <div class="panel">
+        <div class="flex items-center justify-between mb-3">
+          <div class="panel-header">Следующий вопрос</div>
+          <div id="blockLabel" style="font-size: 12px; color: var(--accent); font-weight: 500;">Блок 0 · Знакомство</div>
+        </div>
+        <div id="nextQuestion" style="color: var(--text-primary); font-size: 14px; line-height: 1.6; min-height: 48px; margin-bottom: 12px;">
+          Нажми «Ответ получен» после первого ответа респондента — AI предложит следующий вопрос.
+        </div>
+        <div id="reasoning" class="hidden" style="font-size: 12px; color: var(--text-muted); font-style: italic; margin-bottom: 12px;"></div>
+        <div id="suggestMove" class="hidden" style="background: var(--amber-light); border: 1px solid #fde293; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: #7a5b00; margin-bottom: 12px;">
+          <span id="suggestMoveText"></span>
+          <button id="suggestMoveBtn" onclick="acceptSuggestedMove()" style="margin-left: 8px; font-size: 12px; color: #7a5b00; text-decoration: underline; cursor: pointer; background: none; border: none;">Перейти</button>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button id="copyQuestionBtn" onclick="copyQuestion()" class="btn-secondary" style="font-size: 12px; padding: 5px 10px;">
+            Скопировать
+          </button>
+          <button id="markDoneBtn" onclick="markSolutionDone()" class="hidden" style="font-size: 12px; background: var(--green-light); color: #137333; border: 1px solid #a8dab5; border-radius: 8px; padding: 5px 10px; cursor: pointer;">
+            Решение исследовано
+          </button>
+          <button id="markJobDoneBtn" onclick="markJobDone()" class="hidden" style="font-size: 12px; background: var(--accent-light); color: var(--accent); border: 1px solid #c5ddf8; border-radius: 8px; padding: 5px 10px; cursor: pointer;">
+            Работа исследована
+          </button>
+        </div>
+      </div>
+
+      <!-- Транскрипт -->
+      <div class="panel flex flex-col" style="height: 380px;">
+        <div class="flex items-center justify-between mb-3">
+          <div class="panel-header">Транскрипт</div>
+          <button onclick="clearTranscript()" style="font-size: 12px; color: var(--text-muted); cursor: pointer; background: none; border: none;" onmouseover="this.style.color='var(--text-secondary)'" onmouseout="this.style.color='var(--text-muted)'">Очистить</button>
+        </div>
+        <div id="transcript" class="flex-1 overflow-y-auto space-y-2" style="font-size: 13px;">
+          <div style="text-align: center; color: var(--text-muted); font-size: 12px; padding: 32px 0;">Нажми «Начать слушать» — микрофон запишет разговор</div>
+        </div>
+      </div>
+
+      <!-- Управление записью -->
+      <div class="panel">
+        <!-- Текущий буфер транскрипции -->
+        <div id="liveText" class="hidden" style="font-size: 13px; color: var(--text-muted); font-style: italic; margin-bottom: 12px; min-height: 20px;">
+          <span class="pulse" style="color: var(--accent);">●</span> <span id="liveTextContent"></span>
+        </div>
+
+        <!-- Ручной ввод -->
+        <div class="flex gap-2 mb-3">
+          <input
+            id="manualInput"
+            type="text"
+            placeholder="Или введи ответ вручную..."
+            style="flex: 1; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; transition: border-color 0.15s;"
+            onfocus="this.style.borderColor='var(--accent)'"
+            onblur="this.style.borderColor='var(--border)'"
+            onkeydown="if(event.key==='Enter') addManualAnswer()"
+          />
+          <button onclick="addManualAnswer()" class="btn-secondary">Добавить</button>
+        </div>
+
+        <!-- Кнопки управления -->
+        <div class="flex gap-2">
+          <button
+            id="listenBtn"
+            onclick="toggleListening()"
+            class="btn-primary flex items-center justify-center gap-2"
+            style="flex: 1;"
+          >
+            <span id="listenIcon">🎙</span>
+            <span id="listenLabel">Начать слушать</span>
+          </button>
+          <button
+            id="clearBufBtn"
+            onclick="clearBuffer()"
+            style="background: var(--amber); color: white; border: none; border-radius: 10px; padding: 10px 14px; font-weight: 500; font-size: 13px; cursor: pointer; transition: background 0.15s;"
+            onmouseover="this.style.background='#e09800'"
+            onmouseout="this.style.background='var(--amber)'"
+          >
+            Сброс
+          </button>
+          <button
+            id="doneBtn"
+            onclick="processAnswer()"
+            style="flex: 1; background: var(--green); color: white; border: none; border-radius: 10px; padding: 10px 20px; font-weight: 500; font-size: 14px; cursor: pointer; transition: background 0.15s;"
+            onmouseover="if(!this.disabled)this.style.background='#2d9249'"
+            onmouseout="this.style.background='var(--green)'"
+            disabled
+          >
+            Ответ получен
+          </button>
+        </div>
+        <div style="font-size: 11px; color: var(--text-muted); text-align: center; margin-top: 6px;">
+          «Сброс» — очистить буфер (шум, твой голос). «Ответ получен» — отправить в AI.
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ПРАВАЯ КОЛОНКА: Карточка работы -->
+    <div class="col-span-5 flex flex-col gap-3">
+
+      <!-- Карточка -->
+      <div class="panel">
+        <div class="flex items-center justify-between mb-4">
+          <div class="panel-header">Карточка работы</div>
+          <button onclick="clearCard()" style="font-size: 12px; color: var(--text-muted); cursor: pointer; background: none; border: none;" onmouseover="this.style.color='var(--text-secondary)'" onmouseout="this.style.color='var(--text-muted)'">Сбросить</button>
+        </div>
+
+        <div class="space-y-3">
+          <div class="card-field">
+            <div class="card-label">Ожидаемый результат выше уровнем</div>
+            <div id="card-higherLevelResult" class="card-value" contenteditable="true" data-placeholder="Зачем? Чтобы что?..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Core Job (на что нанят продукт)</div>
+            <div id="card-coreJob" class="card-value" contenteditable="true" data-placeholder="Конкретная задача..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Тип работы</div>
+            <div class="flex gap-2 mt-1">
+              <button onclick="setJobType('frequency')" id="jobtype-frequency" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;">Частотная</button>
+              <button onclick="setJobType('sequential')" id="jobtype-sequential" class="btn-secondary" style="font-size: 12px; padding: 4px 10px;">Последовательная</button>
+            </div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Контекст</div>
+            <div id="card-context" class="card-value" contenteditable="true" data-placeholder="Ситуация когда обменивает..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Триггер</div>
+            <div id="card-trigger" class="card-value" contenteditable="true" data-placeholder="Что запустило действие..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">⭐ Ожидаемый результат</div>
+            <div id="card-expectedResult" class="card-value" style="border: 2px solid #c5ddf8;" contenteditable="true" data-placeholder="Что хочет получить..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Критерии успеха</div>
+            <div id="card-successCriteria" class="card-value" contenteditable="true" data-placeholder="Курс, скорость, безопасность..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Активирующее знание</div>
+            <div id="card-activatingKnowledge" class="card-value" contenteditable="true" data-placeholder="Что узнал, после чего захотел..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Проблема</div>
+            <div id="card-problem" class="card-value" contenteditable="true" data-placeholder="Негативный опыт..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Ценность</div>
+            <div id="card-value" class="card-value" contenteditable="true" data-placeholder="В чём ценность решения..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Aha-момент</div>
+            <div id="card-ahaMoment" class="card-value" contenteditable="true" data-placeholder="Когда понял ценность..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Барьеры к решению</div>
+            <div id="card-barriers" class="card-value" contenteditable="true" data-placeholder="Что останавливало..."></div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Стоимость</div>
+            <div id="card-cost" class="card-value" contenteditable="true" data-placeholder="Сколько заплатил, цена = ценности?..."></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="card-field">
+              <div class="card-label">Эмоции (до)</div>
+              <div id="card-emotionNeg" class="card-value" contenteditable="true" data-placeholder="Тревога, стресс..."></div>
+            </div>
+            <div class="card-field">
+              <div class="card-label">Эмоции (после)</div>
+              <div id="card-emotionPos" class="card-value" contenteditable="true" data-placeholder="Облегчение, уверенность..."></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="card-field">
+              <div class="card-label">Частотность</div>
+              <div id="card-frequency" class="card-value" contenteditable="true" data-placeholder="x/мес"></div>
+            </div>
+            <div class="card-field">
+              <div class="card-label">Важность</div>
+              <div id="card-importance" class="card-value" contenteditable="true" data-placeholder="/10"></div>
+            </div>
+            <div class="card-field">
+              <div class="card-label">Удовл.</div>
+              <div id="card-satisfaction" class="card-value" contenteditable="true" data-placeholder="/10"></div>
+            </div>
+          </div>
+          <div class="card-field">
+            <div class="card-label">Альтернативы</div>
+            <div id="card-alternatives" class="card-value" contenteditable="true" data-placeholder="Банк, другой обменник, P2P..."></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Список работ из навигации -->
+      <div class="panel">
+        <div class="flex items-center justify-between mb-3">
+          <div class="panel-header">Работы (навигация)</div>
+          <button onclick="addJob()" style="font-size: 12px; color: var(--accent); cursor: pointer; background: none; border: none; font-weight: 500;">+ Добавить</button>
+        </div>
+        <div id="jobsList" class="space-y-1.5">
+          <div style="font-size: 12px; color: var(--text-muted); text-align: center; padding: 8px 0;">Заполнится в блоке 2</div>
+        </div>
+        <div id="nextJobHint" class="hidden" style="margin-top: 8px; font-size: 12px; color: #7a5b00; background: var(--amber-light); border-radius: 8px; padding: 8px 12px;">
+          Работа исследована. Выбери следующую из списка.
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно экспорта -->
+<div id="exportModal" class="fixed inset-0 flex items-center justify-center z-50 hidden" style="background: rgba(0,0,0,0.4);">
+  <div style="background: var(--surface); border-radius: 16px; padding: 24px; max-width: 640px; width: 100%; margin: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.15); max-height: 80vh; display: flex; flex-direction: column;">
+    <div class="flex items-center justify-between mb-4">
+      <div style="font-weight: 600; color: var(--text-primary); font-size: 15px;">Карточка интервью</div>
+      <button onclick="closeExport()" style="color: var(--text-muted); font-size: 20px; cursor: pointer; background: none; border: none; line-height: 1;">×</button>
+    </div>
+    <textarea id="exportText" style="flex: 1; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 13px; font-family: monospace; resize: none; outline: none; color: var(--text-primary);" readonly></textarea>
+    <button onclick="copyExport()" class="btn-primary" style="margin-top: 12px; width: 100%;">
+      Скопировать
+    </button>
+  </div>
+</div>
+
+<script>
+// ==============================
+// СОСТОЯНИЕ
+// ==============================
+const state = {
+  apiKey: '',
+  model: 'gpt-4o',
+  // Контекст интервью — заполняется перед стартом
+  navScenario: 'job',     // 'job' = знаем работу | 'solution' = знаем решение
+  jobHypothesis: '',      // гипотеза работы: "оплачивать покупки в Таиланде"
+  solution: '',           // текущее решение: "обменник через иностранную карту"
+  respondentName: '',     // имя респондента
+  productContext: '',     // контекст продукта — передаётся в AI, не в системный промпт
+  oldSolution: '',        // предыдущее решение — для Switch-интервью
+  solutions: [],          // список решений для одной работы: [{name, done}]
+  detectedJobs: [],       // список работ из навигации: [{name, done, solution}]
+  selectedJob: null,      // текущая выбранная работа для глубины
+  currentBlock: 'block0_greeting',
+  blocksCompleted: [],
+  recognition: null,
+  isListening: false,
+  currentBuffer: '',
+  pendingBuffer: '',
+  transcript: [],
+  card: {
+    higherLevelResult: '', coreJob: '', context: '', trigger: '',
+    expectedResult: '', successCriteria: '', activatingKnowledge: '',
+    problem: '', value: '', ahaMoment: '', barriers: '', cost: '',
+    emotionNeg: '', emotionPos: '',
+    frequency: '', importance: '', satisfaction: '', alternatives: '',
+    jobType: null
+  },
+  jobs: [],
+  suggestedNextBlock: null,
+  processingAI: false,
+  askedQuestions: {},  // { blockId: Set of asked question texts }
+  qual1Slots: []       // блок 1: массив закрытых слотов [1..6]
+};
+
+// ==============================
+// ИНИЦИАЛИЗАЦИЯ
+// ==============================
+function selectModel(m) {
+  state.model = m;
+  const activeStyle = `flex: 1; font-size: 13px; padding: 8px; border-radius: 8px; border: 2px solid var(--accent); background: var(--accent-light); color: var(--accent); font-weight: 500; cursor: pointer;`;
+  const inactiveStyle = `flex: 1; font-size: 13px; padding: 8px; border-radius: 8px; border: 2px solid var(--border); background: white; color: var(--text-muted); cursor: pointer;`;
+  ['gpt-4o', 'gpt-4o-mini'].forEach(id => {
+    const btn = document.getElementById('modelBtn-' + id.replace(/-/g, ''));
+    if (!btn) return;
+    btn.style.cssText = id === m ? activeStyle : inactiveStyle;
+  });
+}
+
+// Переключение сценария на стартовом экране
+function selectScenario(type) {
+  state.navScenario = type;
+  const jobBtn = document.getElementById('scenarioBtn-job');
+  const solBtn = document.getElementById('scenarioBtn-solution');
+  const jobField = document.getElementById('fieldJobHypothesis');
+  const solField = document.getElementById('fieldSolution');
+  const activeStyle = `text-align: left; padding: 10px 12px; border-radius: 8px; border: 2px solid var(--accent); background: var(--accent-light); font-size: 12px; cursor: pointer;`;
+  const inactiveStyle = `text-align: left; padding: 10px 12px; border-radius: 8px; border: 2px solid var(--border); background: white; font-size: 12px; cursor: pointer;`;
+
+  if (type === 'job') {
+    jobBtn.style.cssText = activeStyle;
+    solBtn.style.cssText = inactiveStyle;
+    jobField.classList.remove('hidden');
+    solField.classList.add('hidden');
+  } else {
+    solBtn.style.cssText = activeStyle;
+    jobBtn.style.cssText = inactiveStyle;
+    solField.classList.remove('hidden');
+    jobField.classList.add('hidden');
+  }
+}
+
+function startSession() {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  if (!key.startsWith('sk-')) {
+    alert('Введи корректный OpenAI API ключ (начинается с sk-...)');
+    return;
+  }
+  state.apiKey = key;
+  state.jobHypothesis = document.getElementById('inputJobHypothesis').value.trim() || '';
+  state.solution = document.getElementById('inputSolution').value.trim() || '';
+  state.respondentName = document.getElementById('inputRespondentName').value.trim() || '';
+  state.productContext = document.getElementById('inputProductContext').value.trim() || '';
+
+  // Валидация: нужно заполнить хотя бы одно поле
+  if (state.navScenario === 'job' && !state.jobHypothesis) {
+    alert('Введи гипотезу работы');
+    return;
+  }
+  if (state.navScenario === 'solution' && !state.solution) {
+    alert('Введи решение респондента');
+    return;
+  }
+
+  document.getElementById('apiModal').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  initSpeechRecognition();
+
+  // Сбрасываем трекер слотов блока 1
+  state.qual1Slots = [];
+
+  // Начинаем с Блока 0 — Знакомство
+  const firstQ = fillVars(BLOCK_CONTEXTS['block0_greeting'].questions[0]);
+  document.getElementById('nextQuestion').textContent = firstQ;
+  document.getElementById('blockLabel').textContent = BLOCK_CONTEXTS['block0_greeting'].title;
+
+  const name = state.respondentName ? ` Респондент: ${state.respondentName}.` : '';
+  const ctx = state.navScenario === 'job'
+    ? `Гипотеза работы: "${state.jobHypothesis}"`
+    : `Решение: "${state.solution}"`;
+  addTranscriptMsg('ai', `Интервью началось.${name} ${ctx}. Блок 0: Знакомство — поприветствуй и объясни формат.`);
+}
+
+// Подставляет переменные в текст вопроса
+function fillVars(text) {
+  const expectedResult = state.card.expectedResult || state.jobHypothesis || '...';
+  const solution = state.solution || '...';
+  const jobHypothesis = state.selectedJob || state.jobHypothesis || '...';
+  const oldSolution = state.oldSolution || state.solution || '...';
+  const topic = state.jobHypothesis || state.selectedJob || state.solution || '...';
+  const higherLevel = state.card.higherLevelResult || '...';
+
+  return text
+    // Ожидаемый результат — все падежи: {ожидаемый результат}, {ожидаемого результата}, {ожидаемому результату}
+    .replace(/[\[{]ожидаем[а-яёА-ЯЁ\w]*\s+результат[а-яёА-ЯЁ\w]*[\]}]/gi, expectedResult)
+    // Решение — все падежи: {решение}, {решения}, {решением}, {решению}
+    .replace(/[\[{]решени[еяийюом]+[\]}]/gi, solution)
+    // Big Job
+    .replace(/[\[{]higherLevelResult[\]}]/gi, higherLevel)
+    // Шаг (из Timeline/Drill Down) — пока не можем подставить конкретный шаг, оставляем как есть
+    .replace(/[\[{]шаг\/решение[\]}]/gi, '...')
+    .replace(/[\[{]шаг[\]}]/gi, '...')
+    // Остальные переменные
+    .replace(/[\[{]гипотез[а-яёА-ЯЁ\w]*\s+работ[а-яёА-ЯЁ\w]*[\]}]/gi, jobHypothesis)
+    .replace(/[\[{]старое решение[\]}]/gi, oldSolution)
+    .replace(/[\[{]тема интервью[\]}]/gi, topic)
+    .replace(/[\[{]описание решения[\]}]/gi, solution)
+    .replace(/[\[{]имя[\]}]/gi, state.respondentName || 'вы');
+}
+
+// Возвращает вопросы блока 2 в зависимости от сценария
+function getNavQuestions() {
+  const ctx = BLOCK_CONTEXTS['block2_navigation'];
+  return state.navScenario === 'solution' ? ctx.questions_solution : ctx.questions_job;
+}
+
+// ==============================
+// SPEECH RECOGNITION
+// ==============================
+function initSpeechRecognition() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    setStatus('⚠️ Только Chrome поддерживает Web Speech API', 'red');
+    return;
+  }
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  state.recognition = new SpeechRecognition();
+  state.recognition.lang = 'ru-RU';
+  state.recognition.continuous = true;
+  state.recognition.interimResults = true;
+
+  state.recognition.onresult = (event) => {
+    let interim = '';
+    let final = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const text = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        final += text;
+      } else {
+        interim += text;
+      }
+    }
+    if (final) {
+      state.currentBuffer += (state.currentBuffer ? ' ' : '') + final;
+    }
+    const displayText = state.currentBuffer + (interim ? ' ' + interim : '');
+    if (displayText.trim()) {
+      document.getElementById('liveText').classList.remove('hidden');
+      document.getElementById('liveTextContent').textContent = displayText;
+      document.getElementById('doneBtn').disabled = false;
+    }
+  };
+
+  state.recognition.onerror = (event) => {
+    if (event.error !== 'no-speech') {
+      setStatus('Ошибка микрофона: ' + event.error, 'red');
+    }
+  };
+
+  state.recognition.onend = () => {
+    if (state.isListening) {
+      // Перезапускаем если вдруг остановился
+      setTimeout(() => {
+        if (state.isListening) state.recognition.start();
+      }, 300);
+    }
+  };
+}
+
+function toggleListening() {
+  if (!state.recognition) {
+    alert('Браузер не поддерживает Web Speech API. Используй Chrome.');
+    return;
+  }
+  if (state.isListening) {
+    state.isListening = false;
+    state.recognition.stop();
+    document.getElementById('listenBtn').className = document.getElementById('listenBtn').className.replace('bg-red-600 hover:bg-red-700', 'bg-blue-600 hover:bg-blue-700');
+    document.getElementById('listenIcon').textContent = '🎙';
+    document.getElementById('listenLabel').textContent = 'Начать слушать';
+    setStatus('Пауза', 'gray');
+  } else {
+    state.isListening = true;
+    state.recognition.start();
+    document.getElementById('listenBtn').classList.replace('bg-blue-600', 'bg-red-600');
+    document.getElementById('listenBtn').classList.replace('hover:bg-blue-700', 'hover:bg-red-700');
+    document.getElementById('listenIcon').textContent = '⏹';
+    document.getElementById('listenLabel').textContent = 'Остановить';
+    setStatus('Слушаю...', 'blue');
+  }
+}
+
+// ==============================
+// ФИЛЬТР ГОЛОСА ИНТЕРВЬЮЕРА
+// ==============================
+// Микрофон слышит и вопрос интервьюера, и ответ респондента.
+// Убираем из начала буфера текст, совпадающий с зачитанным вопросом.
+function stripInterviewerVoice(buffer, question) {
+  if (!buffer || !question) return buffer;
+  const norm = s => s.toLowerCase().replace(/[.,!?;:\-—–""«»']/g, '').replace(/\s+/g, ' ').trim();
+  const bWords = norm(buffer).split(' ').filter(w => w.length > 1);
+  const qWordSet = new Set(norm(question).split(' ').filter(w => w.length > 2));
+  if (qWordSet.size < 3 || bWords.length < 3) return buffer;
+
+  // Bag-of-words: сканируем буфер скользящим окном (5 слов).
+  // Пока большинство слов окна принадлежат вопросу — это голос интервьюера.
+  // Как только плотность падает — начинается ответ респондента.
+  const windowSize = 5;
+  let cutoff = 0;
+
+  for (let i = 0; i <= bWords.length - windowSize; i++) {
+    const window = bWords.slice(i, i + windowSize);
+    const hits = window.filter(w => {
+      if (qWordSet.has(w)) return true;
+      // Нечёткое: распознавание может исказить слово (корень ≥4 букв совпадает)
+      for (const qw of qWordSet) {
+        if (qw.length >= 4 && w.length >= 4) {
+          const root = qw.substring(0, Math.min(4, qw.length));
+          if (w.startsWith(root) || qw.startsWith(w.substring(0, 4))) return true;
+        }
+      }
+      return false;
+    });
+    if (hits.length >= 3) {
+      cutoff = i + windowSize; // эти слова ещё часть вопроса
+    } else if (cutoff > 0) {
+      break; // плотность упала — дальше ответ респондента
+    }
+  }
+
+  // Также проверяем хвост (если окно не дошло)
+  if (cutoff === 0 && bWords.length < windowSize) {
+    const hits = bWords.filter(w => qWordSet.has(w));
+    if (hits.length >= bWords.length * 0.6) cutoff = bWords.length;
+  }
+
+  if (cutoff >= 3) {
+    const originalWords = buffer.split(/\s+/);
+    const cleaned = originalWords.slice(cutoff).join(' ').trim();
+    console.log(`[FILTER] Убрано ${cutoff} слов голоса интервьюера из буфера`);
+    return cleaned || buffer;
+  }
+
+  return buffer;
+}
+
+// Очистка буфера — сброс шума / голоса интервьюера
+function clearBuffer() {
+  state.currentBuffer = '';
+  document.getElementById('liveTextContent').textContent = '';
+  console.log('[CLEAR] Буфер очищен');
+}
+
+// ==============================
+// ОБРАБОТКА ОТВЕТА
+// ==============================
+async function processAnswer() {
+  const text = state.currentBuffer.trim();
+  if (!text && !document.getElementById('liveTextContent').textContent.trim()) return;
+
+  let answerText = text || document.getElementById('liveTextContent').textContent.trim();
+
+  // Записываем текущий вопрос как реплику интервьюера (перед ответом)
+  const currentQ = document.getElementById('nextQuestion').textContent.trim();
+  if (currentQ && currentQ !== '—' && currentQ !== 'Генерирую первый квалификационный вопрос...') {
+    addTranscriptMsg('interviewer', currentQ);
+
+    // Убираем голос интервьюера из буфера — микрофон ловит и вопрос, и ответ
+    answerText = stripInterviewerVoice(answerText, currentQ);
+  }
+
+  // Добавляем в транскрипт
+  addTranscriptMsg('respondent', answerText);
+
+  // Сбрасываем буфер
+  state.currentBuffer = '';
+  document.getElementById('liveText').classList.add('hidden');
+  document.getElementById('liveTextContent').textContent = '';
+  document.getElementById('doneBtn').disabled = true;
+
+  // Отправляем в AI
+  await callClaude(answerText);
+}
+
+function addManualAnswer() {
+  const input = document.getElementById('manualInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  state.currentBuffer += (state.currentBuffer ? ' ' : '') + text;
+  document.getElementById('liveText').classList.remove('hidden');
+  document.getElementById('liveTextContent').textContent = state.currentBuffer;
+  document.getElementById('doneBtn').disabled = false;
+}
+
+// ==============================
+// CLAUDE API
+// ==============================
+async function callClaude(answerText) {
+  if (state.processingAI) return;
+  state.processingAI = true;
+  setStatus('Обрабатываю...', 'amber');
+
+  const blockCtx = BLOCK_CONTEXTS[state.currentBlock];
+  const cardSnapshot = JSON.stringify(state.card, null, 2);
+  const recentTranscript = state.transcript.slice(-8)
+    .map(m => `${m.role === 'respondent' ? 'Респондент' : m.role === 'interviewer' ? 'Интервьюер' : 'AI'}: ${m.text}`)
+    .join('\n');
+
+  // Список вопросов с подставленными переменными (для блока 2 — по сценарию)
+  const rawQuestions = state.currentBlock === 'block2_navigation'
+    ? getNavQuestions()
+    : (blockCtx.questions || []);
+  const filledQuestions = rawQuestions.map(q => fillVars(q));
+
+  // Определяем какие вопросы уже были заданы — по индексу (стабильно при смене fillVars)
+  const askedSet = state.askedQuestions[state.currentBlock] || new Set();
+  const askedQuestions = rawQuestions.filter((_, i) => askedSet.has(i));
+  const remainingQuestions = rawQuestions.filter((_, i) => !askedSet.has(i));
+
+  const questionsListStr = rawQuestions
+    .map((rq, i) => {
+      const asked = askedSet.has(i);
+      return `${i + 1}. ${rq} ${asked ? '[УЖЕ ЗАДАН]' : '[НЕЗАДАН]'}`;
+    })
+    .join('\n');
+
+  const allAsked = remainingQuestions.length === 0;
+
+  const navScenarioLabel = state.navScenario === 'solution'
+    ? `Сценарий B: знаем решение ("${state.solution}"), ищем работу`
+    : `Сценарий A: знаем гипотезу работы ("${state.jobHypothesis}"), ищем решение`;
+
+  // Определяем следующий блок для подсказки перехода
+  const blockOrder = (typeof BLOCK_ORDER !== 'undefined') ? BLOCK_ORDER : ['block0_greeting','block1_qualification','block2_navigation','block3_deepdive','block4_timeline','block7_close'];
+  const currentIdx = blockOrder.indexOf(state.currentBlock);
+  const nextBlockId = currentIdx >= 0 && currentIdx < blockOrder.length - 1 ? blockOrder[currentIdx + 1] : null;
+  const nextBlockTitle = nextBlockId && BLOCK_CONTEXTS[nextBlockId] ? BLOCK_CONTEXTS[nextBlockId].title : null;
+
+  const productContext = state.productContext
+    ? `КОНТЕКСТ ПРОДУКТА:\n${state.productContext}\n\n`
+    : '';
+
+  const userMessage = `
+${productContext}КОНТЕКСТ ИНТЕРВЬЮ:
+- Гипотеза работы: "${state.jobHypothesis || 'не задана'}"
+- Решение респондента: "${state.solution || 'не известно'}"
+- Имя: "${state.respondentName || 'не указано'}"
+- Сценарий навигации: ${navScenarioLabel}
+
+ТЕКУЩИЙ БЛОК: ${blockCtx.title}
+ЦЕЛЬ БЛОКА: ${blockCtx.goal}
+ИНСТРУКЦИЯ ДЛЯ БЛОКА: ${blockCtx.aiInstruction}
+
+${state.currentBlock === 'block1_qualification'
+  ? (() => {
+    const slots = [
+      { n: 1, name: 'Кто этот человек', ex: '"Расскажи о себе в двух словах" (всегда первый)' },
+      { n: 2, name: 'Контекст жизни', ex: 'что в его жизни СОЗДАЁТ эту потребность (для обменника: "Как давно ты в Таиланде и почему переехал?")' },
+      { n: 3, name: 'Источник потребности', ex: 'откуда берётся то что нужно (для обменника: "Откуда у тебя рубли — работодатель переводит или сам копил?")' },
+      { n: 4, name: 'Частотность', ex: 'как часто возникает (для обменника: "Как часто тебе нужно менять деньги?")' },
+      { n: 5, name: 'Масштаб', ex: 'суммы/объёмы (для обменника: "Какими суммами обычно оперируешь при обмене?")' },
+      { n: 6, name: 'Прошлый опыт', ex: 'что использовал раньше ("Чем пользовались до текущего решения?")' },
+    ];
+    const done = state.qual1Slots;
+    const slotsStr = slots.map(s => `[${s.n}] ${done.includes(s.n) ? '✅ ЗАКРЫТ' : '⬜ ОТКРЫТ'} — ${s.name}: ${s.ex}`).join('\n');
+    const nextOpen = slots.find(s => !done.includes(s.n));
+    return `КВАЛИФИКАЦИЯ — структура Фогая v3.3 (6 слотов):
+
+Продукт/решение: "${state.solution || state.jobHypothesis || 'не указано'}"
+Контекст продукта: "${state.productContext || ''}"
+
+СТАТУС СЛОТОВ (не задавай вопрос по ✅ ЗАКРЫТЫМ):
+${slotsStr}
+
+${nextOpen
+  ? `→ Следующий незакрытый слот: [${nextOpen.n}] ${nextOpen.name}. Задай один продуктоспецифичный вопрос.
+После ответа — верни в JSON поле qualSlotDone: ${nextOpen.n} (номер только что закрытого слота).`
+  : `‼️ ВСЕ 6 СЛОТОВ ЗАКРЫТЫ. Обязательно: suggestMoveTo = "block2_navigation", suggestMoveLabel = "Блок 2: Навигация".`}`;
+  })()
+
+  : `QUESTIONS_LIST — [НЕЗАДАН] можно задавать, [УЖЕ ЗАДАН] — НЕ повторять:
+${questionsListStr}
+
+${allAsked
+  ? `‼️ ВСЕ ВОПРОСЫ БЛОКА УЖЕ ЗАДАНЫ. Обязательно поставь suggestMoveTo = "${nextBlockId}", suggestMoveLabel = "${nextBlockTitle}". В nextQuestion: "Все вопросы блока пройдены — рекомендую перейти к: ${nextBlockTitle}".`
+  : `→ Выбери следующий вопрос с пометкой [НЕЗАДАН].`
+}`}
+
+КАРТОЧКА (текущее состояние):
+${cardSnapshot}
+
+ПОСЛЕДНИЕ РЕПЛИКИ:
+${recentTranscript}
+
+НОВЫЙ ОТВЕТ РЕСПОНДЕНТА:
+"${answerText}"
+`;
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + state.apiKey
+      },
+      body: JSON.stringify({
+        model: state.model,
+        max_tokens: 1024,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: buildSystemPrompt(state.currentBlock) },
+          { role: 'user', content: userMessage }
+        ]
+      })
+    });
+
+    if (!response.ok) {
+      const err = await response.json();
+      throw new Error(err.error?.message || 'API Error');
+    }
+
+    const data = await response.json();
+    const msg = data.choices?.[0]?.message;
+    const raw = (msg?.content || data.output_text || data.choices?.[0]?.text || '').trim();
+
+    // Парсим JSON из ответа
+    let result;
+    try {
+      // 1) Убираем markdown-обёртки
+      let jsonStr = raw.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim();
+      // 2) Если всё ещё не JSON — ищем первый { ... } блок
+      if (!jsonStr.startsWith('{')) {
+        const match = raw.match(/\{[\s\S]*\}/);
+        if (match) jsonStr = match[0];
+      }
+      result = JSON.parse(jsonStr);
+    } catch (e) {
+      console.error('Ошибка парсинга JSON:', raw);
+      addTranscriptMsg('ai', '⚠️ Ошибка парсинга ответа AI. Попробуй ещё раз.');
+      setStatus('Ошибка', 'red');
+      state.processingAI = false;
+      return;
+    }
+
+    // Обновляем карточку
+    updateCard(result.extracted);
+
+    // Показываем следующий вопрос
+    showNextQuestion(result);
+
+    // Обновляем статус слотов блока 1
+    if (state.currentBlock === 'block1_qualification') {
+      // Вариант 1: AI вернул qualSlotDone
+      if (result.qualSlotDone) {
+        const slotNum = parseInt(result.qualSlotDone);
+        if (slotNum >= 1 && slotNum <= 6 && !state.qual1Slots.includes(slotNum)) {
+          state.qual1Slots.push(slotNum);
+        }
+      }
+      // Вариант 2: авто-определение — следующий незакрытый слот закрывается ответом
+      if (state.qual1Slots.length < 6) {
+        const nextSlot = [1,2,3,4,5,6].find(n => !state.qual1Slots.includes(n));
+        if (nextSlot && !state.qual1Slots.includes(nextSlot)) {
+          state.qual1Slots.push(nextSlot);
+          console.log(`[AUTO] Блок 1: слот ${nextSlot} закрыт (авто-определение)`);
+        }
+      }
+    }
+
+    // Обработка нескольких решений
+    const signals = result.signals || [];
+    const detectedSol = result.extracted?.detectedSolution;
+    // Только явный сигнал от AI — запятые в detectedSolution могут быть перечислением альтернатив
+    if (signals.includes('multiple_solutions') && detectedSol) {
+      handleMultipleSolutions(detectedSol);
+    }
+
+    // Код-гард: блок 3 не может предложить переход пока не пройдено 8 вопросов
+    if (result.suggestMoveTo && state.currentBlock === 'block3_deepdive') {
+      const asked = state.askedQuestions['block3_deepdive'];
+      const askedCount = asked ? asked.size : 0;
+      if (askedCount < 8) {
+        console.log(`[GUARD] Блок 3: suggestMoveTo="${result.suggestMoveTo}" заблокирован — пройдено ${askedCount}/8 вопросов`);
+        result.suggestMoveTo = null;
+      }
+    }
+
+    // Форсированный переход блок 3→4: если все вопросы заданы, а AI не предложил переход
+    if (!result.suggestMoveTo && state.currentBlock === 'block3_deepdive') {
+      const b3questions = BLOCK_CONTEXTS.block3_deepdive.questions || [];
+      const asked = state.askedQuestions['block3_deepdive'];
+      const askedCount = asked ? asked.size : 0;
+      if (askedCount >= b3questions.length - 1) {
+        console.log(`[FORCE] Блок 3: все ${askedCount}/${b3questions.length} вопросов заданы → переход к block4_timeline`);
+        result.suggestMoveTo = 'block4_timeline';
+        result.suggestMoveLabel = 'Блок 4: Таймлайн';
+      }
+    }
+
+    // Показываем предложение сменить блок
+    if (result.suggestMoveTo && BLOCK_CONTEXTS[result.suggestMoveTo]) {
+      state.suggestedNextBlock = result.suggestMoveTo;
+      const targetBlock = BLOCK_CONTEXTS[result.suggestMoveTo];
+
+      // Иконка и текст зависят от типа перехода
+      let icon = '💡';
+      let prefix = 'Можно переходить к:';
+      if (signals.includes('switch_detected')) { icon = '🔀'; prefix = 'Замечена смена решения →'; }
+      else if (signals.includes('problem_detected')) { icon = '🔍'; prefix = 'Есть глубокая проблема →'; }
+      else if (signals.includes('multiple_solutions')) { icon = '🔢'; prefix = 'Несколько решений — исследуем каждое:'; }
+
+      document.getElementById('suggestMove').classList.remove('hidden');
+      const moveLabel = result.suggestMoveLabel || targetBlock.title;
+      document.getElementById('suggestMoveText').textContent =
+        `${icon} ${prefix} ${moveLabel}`;
+    }
+
+    updateGraphNav();
+    setStatus('Готов', 'green');
+  } catch (e) {
+    console.error(e);
+    addTranscriptMsg('ai', '⚠️ Ошибка API: ' + e.message);
+    setStatus('Ошибка: ' + e.message, 'red');
+  }
+
+  state.processingAI = false;
+}
+
+// ==============================
+// ОБНОВЛЕНИЕ КАРТОЧКИ
+// ==============================
+function updateCard(extracted) {
+  if (!extracted) return;
+
+  // Обновляем решение из ответа AI (валидация — в промпте, фронтенд доверяет AI)
+  if (extracted.detectedSolution) {
+    const sol = extracted.detectedSolution.trim();
+    if (sol) {
+      // В ранних блоках (0, 1, 2_nav) — НЕ перезаписываем текущее решение чужими альтернативами
+      const earlyBlocks = ['block0_greeting', 'block1_qualification', 'block2_navigation'];
+      const isEarlyBlock = earlyBlocks.includes(state.currentBlock);
+
+      if (!state.solution || !isEarlyBlock) {
+        // Пустое решение → заполняем первым найденным
+        // Или мы в block2_priority+ → явно уточняем решение
+        state.solution = sol;
+        const activeJob = state.detectedJobs.find(j => j.name === state.selectedJob);
+        if (activeJob) activeJob.solution = sol;
+        const qEl = document.getElementById('nextQuestion');
+        if (qEl) qEl.textContent = fillVars(qEl.textContent);
+        renderJobs();
+      } else {
+        // В ранних блоках: упомянутое решение → в альтернативы (если отличается от текущего)
+        if (sol.toLowerCase() !== state.solution.toLowerCase()) {
+          if (!Array.isArray(state.card.alternatives)) state.card.alternatives = state.card.alternatives ? [state.card.alternatives] : [];
+          if (!state.card.alternatives.some(a => a.toLowerCase() === sol.toLowerCase())) {
+            state.card.alternatives.push(sol);
+          }
+        }
+      }
+    }
+  }
+
+  // Добавляем новые работы из навигации (с дедупликацией)
+  if (extracted.detectedJobs && Array.isArray(extracted.detectedJobs)) {
+    extracted.detectedJobs.forEach(jobName => {
+      const name = typeof jobName === 'string' ? jobName.trim().toLowerCase() : '';
+      if (!name || name.length < 3) return;
+
+      // Нормализация: убираем предлоги и окончания для сравнения
+      const normalize = s => s.replace(/[ыиеуюяёьъа]$/g, '').replace(/\b(для|в|на|по|из|от|за|к|с|у|о|об)\b/g, '').trim();
+      const getWords = s => s.split(/\s+/).filter(w => w.length > 2).map(normalize);
+      const nameWords = getWords(name);
+
+      // Проверяем: точное совпадение, включение, или пересечение 50%+ слов
+      const isDup = state.detectedJobs.some(j => {
+        const existing = j.name.toLowerCase();
+        if (existing === name || existing.includes(name) || name.includes(existing)) return true;
+        // Пересечение слов: если 50%+ совпали → дубль
+        const existingWords = getWords(existing);
+        const overlap = nameWords.filter(w => existingWords.some(ew => ew === w || ew.includes(w) || w.includes(ew)));
+        return overlap.length >= Math.min(nameWords.length, existingWords.length) * 0.5 && overlap.length >= 1;
+      });
+
+      // Не добавляем если это результат выше уровнем (слишком абстрактная формулировка)
+      const isHigherLevel = /спокойно|счастлив|жить|не думать|не переживать|стабильн/i.test(name);
+      if (!isDup && !isHigherLevel) {
+        state.detectedJobs.push({ name: jobName.trim(), done: false, solution: '' });
+      }
+    });
+    if (extracted.detectedJobs.length > 0) renderJobs();
+  }
+
+  // Запоминаем выбранную работу
+  if (extracted.selectedJob && extracted.selectedJob !== state.selectedJob) {
+    state.selectedJob = extracted.selectedJob;
+    state.jobHypothesis = extracted.selectedJob;
+    renderJobs();
+  }
+
+  const fieldMap = {
+    higherLevelResult: 'card-higherLevelResult',
+    coreJob: 'card-coreJob',
+    context: 'card-context',
+    trigger: 'card-trigger',
+    expectedResult: 'card-expectedResult',
+    successCriteria: 'card-successCriteria',
+    activatingKnowledge: 'card-activatingKnowledge',
+    problem: 'card-problem',
+    value: 'card-value',
+    ahaMoment: 'card-ahaMoment',
+    barriers: 'card-barriers',
+    cost: 'card-cost',
+    frequency: 'card-frequency',
+    importance: 'card-importance',
+    satisfaction: 'card-satisfaction',
+  };
+
+  // Ключевые поля — НЕ перезаписываются если уже заполнены (защита от AI-путаницы)
+  const protectedFields = ['expectedResult', 'coreJob', 'higherLevelResult'];
+
+  for (const [key, elId] of Object.entries(fieldMap)) {
+    if (extracted[key] && extracted[key] !== 'null' && extracted[key] !== null) {
+      const el = document.getElementById(elId);
+      // Не перезаписываем если поле уже заполнено вручную (помечено классом filled-manual)
+      if (el && !el.classList.contains('filled-manual')) {
+        // Защита ключевых полей: если уже заполнено AI — не перезаписываем
+        if (protectedFields.includes(key) && state.card[key] && state.card[key].trim()) {
+          console.log(`[GUARD] Поле ${key} уже заполнено ("${state.card[key]}"), новое значение ("${extracted[key]}") проигнорировано`);
+          continue;
+        }
+        el.textContent = extracted[key];
+        el.classList.add('filled');
+        el.removeAttribute('data-empty');
+        state.card[key] = extracted[key];
+      }
+    }
+  }
+
+  // Критерии успеха (массив или строка)
+  if (extracted.successCriteria && extracted.successCriteria !== null) {
+    const val = Array.isArray(extracted.successCriteria)
+      ? extracted.successCriteria.join(', ')
+      : String(extracted.successCriteria);
+    if (val.trim()) {
+      const el = document.getElementById('card-successCriteria');
+      if (el && !el.classList.contains('filled-manual')) {
+        el.textContent = val;
+        el.classList.add('filled');
+        el.removeAttribute('data-empty');
+        state.card.successCriteria = val;
+      }
+    }
+  }
+
+  // Альтернативы (массив или строка)
+  if (extracted.alternatives && extracted.alternatives !== null) {
+    const val = Array.isArray(extracted.alternatives)
+      ? extracted.alternatives.join(', ')
+      : String(extracted.alternatives);
+    if (val.trim()) {
+      const el = document.getElementById('card-alternatives');
+      if (el && !el.classList.contains('filled-manual')) {
+        el.textContent = val;
+        el.classList.add('filled');
+        el.removeAttribute('data-empty');
+        state.card.alternatives = val;
+      }
+    }
+  }
+
+  // Эмоции
+  if (extracted.emotions) {
+    if (extracted.emotions.negative) {
+      const el = document.getElementById('card-emotionNeg');
+      if (el && !el.classList.contains('filled-manual')) {
+        el.textContent = extracted.emotions.negative;
+        el.classList.add('filled');
+        el.removeAttribute('data-empty');
+      }
+    }
+    if (extracted.emotions.positive) {
+      const el = document.getElementById('card-emotionPos');
+      if (el && !el.classList.contains('filled-manual')) {
+        el.textContent = extracted.emotions.positive;
+        el.classList.add('filled');
+        el.removeAttribute('data-empty');
+      }
+    }
+  }
+
+  // Тип работы
+  if (extracted.jobType && extracted.jobType !== 'unknown' && extracted.jobType !== null) {
+    setJobType(extracted.jobType);
+  }
+}
+
+// ==============================
+// UI HELPERS
+// ==============================
+function showNextQuestion(result) {
+  const el = document.getElementById('nextQuestion');
+  // Убираем суффиксы [НЕЗАДАН]/[УЖЕ ЗАДАН] если AI случайно их включил
+  let rawQ = (result.nextQuestion || '—').replace(/\s*\[(НЕЗАДАН|УЖЕ ЗАДАН)\]/gi, '').trim();
+  // Safety net: если AI подставил значения вместо плейсхолдеров — реверсим обратно
+  if (state.solution && rawQ.includes(state.solution)) {
+    rawQ = rawQ.replace(new RegExp(state.solution.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '{решение}');
+    console.log('[GUARD] AI подставил решение в nextQuestion — реверсировано в {решение}');
+  }
+  if (state.card.expectedResult && rawQ.includes(state.card.expectedResult)) {
+    rawQ = rawQ.replace(new RegExp(state.card.expectedResult.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '{ожидаемый результат}');
+    console.log('[GUARD] AI подставил ожидаемый результат в nextQuestion — реверсировано');
+  }
+  const q = fillVars(rawQ);
+  el.textContent = q;
+
+  // Запоминаем вопрос как заданный — по индексу в QUESTIONS_LIST (индекс стабилен, не зависит от fillVars)
+  const blockCtxNow = BLOCK_CONTEXTS[state.currentBlock];
+  const rawQs = state.currentBlock === 'block2_navigation' ? getNavQuestions() : (blockCtxNow?.questions || []);
+  const matchedIdx = rawQs.findIndex(rq => fillVars(rq).trim() === q.trim());
+  if (matchedIdx !== -1) {
+    if (!state.askedQuestions[state.currentBlock]) {
+      state.askedQuestions[state.currentBlock] = new Set();
+    }
+    state.askedQuestions[state.currentBlock].add(matchedIdx);
+  }
+
+  const reasoningEl = document.getElementById('reasoning');
+  if (result.reasoning) {
+    reasoningEl.textContent = result.reasoning;
+    reasoningEl.classList.remove('hidden');
+  } else {
+    reasoningEl.classList.add('hidden');
+  }
+
+  // Вопрос записывается в транскрипт как 'interviewer' когда респондент нажимает "Ответ получен"
+  // (см. processAnswer) — не дублируем здесь
+}
+
+function addTranscriptMsg(role, text) {
+  const entry = { role, text, block: state.currentBlock, timestamp: new Date().toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) };
+  state.transcript.push(entry);
+
+  const container = document.getElementById('transcript');
+
+  // Убираем заглушку
+  const placeholder = container.querySelector('.text-center');
+  if (placeholder) placeholder.remove();
+
+  const div = document.createElement('div');
+  const roleClass = role === 'respondent' ? 'msg-respondent' : role === 'interviewer' ? 'msg-interviewer' : 'msg-ai';
+  const roleLabel = role === 'respondent' ? 'Респондент' : role === 'interviewer' ? 'Интервьюер' : 'AI';
+  div.className = `${roleClass} rounded-lg px-3 py-2`;
+  div.innerHTML = `<span class="text-xs text-gray-400">${roleLabel} ${entry.timestamp}</span><div class="mt-0.5">${text}</div>`;
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+}
+
+function setStatus(text, color) {
+  const dot = document.getElementById('statusDot');
+  const label = document.getElementById('statusText');
+  label.textContent = text;
+  const colors = { gray: 'bg-gray-300', blue: 'bg-blue-500 pulse', amber: 'bg-amber-400 pulse', green: 'bg-green-500', red: 'bg-red-500' };
+  dot.className = `w-2 h-2 rounded-full ${colors[color] || 'bg-gray-300'}`;
+}
+
+function switchBlock(blockId) {
+  state.currentBlock = blockId;
+  const blockCtx = BLOCK_CONTEXTS[blockId];
+
+  // Обновляем степпер
+  document.querySelectorAll('.step[data-block]').forEach(step => {
+    const id = step.dataset.block;
+    // Маппинг подблоков на основной шаг степпера
+    const stepBlockId = id;
+    const isActive = blockId === stepBlockId
+      || (stepBlockId === 'block2_navigation' && (blockId === 'block2_priority'))
+      || (stepBlockId === 'block3_deepdive' && (blockId === 'block3_drilldown' || blockId === 'block3_problems' || blockId === 'block3_lightdive' || blockId === 'block5_switch'));
+    if (isActive) {
+      step.className = 'step active';
+    } else if (state.blocksCompleted.includes(stepBlockId)) {
+      step.className = 'step done';
+    } else {
+      step.className = 'step pending';
+    }
+  });
+
+  // Обновляем лейбл
+  document.getElementById('blockLabel').textContent = blockCtx.title;
+
+  // При входе в block1 — сбрасываем трекер слотов
+  if (blockId === 'block1_qualification') {
+    state.qual1Slots = [];
+  }
+
+  // При входе в block3: если есть несколько решений — показываем tabs и просим выбрать
+  if (blockId === 'block3_deepdive' && state.solutions.length > 1) {
+    renderSolutionsTabs();
+    const singleSolutionSelected = state.solutions.some(s => s.name === state.solution && !s.done);
+    if (!singleSolutionSelected) {
+      document.getElementById('nextQuestion').textContent = 'Выбери решение выше — нажми на него, чтобы начать глубинное изучение.';
+      document.getElementById('reasoning').classList.add('hidden');
+      addTranscriptMsg('ai', `→ Переход: ${blockCtx.title}. 🔢 Найдено несколько решений — выбери одно выше.`);
+      return;
+    }
+  }
+
+  // Показываем первый вопрос блока
+  if (blockCtx.questions && blockCtx.questions.length > 0) {
+    const firstQuestions = blockId === 'block2_navigation' ? getNavQuestions() : (blockCtx.questions || []);
+    document.getElementById('nextQuestion').textContent = firstQuestions.length ? fillVars(firstQuestions[0]) : '';
+    document.getElementById('reasoning').classList.add('hidden');
+  } else if (blockId === 'block1_qualification') {
+    // Блок 1: вопросы динамические — сразу вызываем AI чтобы сгенерировал первый вопрос
+    document.getElementById('nextQuestion').textContent = 'Генерирую первый квалификационный вопрос...';
+    document.getElementById('reasoning').classList.add('hidden');
+    setTimeout(() => callClaude(''), 300);
+  }
+
+  // Убираем подсказку смены блока
+  document.getElementById('suggestMove').classList.add('hidden');
+  state.suggestedNextBlock = null;
+
+  // Кнопка "Работа исследована" — только в блоке 3 когда есть список работ
+  const markJobBtn = document.getElementById('markJobDoneBtn');
+  if (markJobBtn) {
+    markJobBtn.classList.toggle('hidden', !(blockId === 'block3_deepdive' && state.detectedJobs.length > 1));
+  }
+
+  addTranscriptMsg('ai', `→ Переход: ${blockCtx.title}. Цель: ${blockCtx.goal}`);
+  updateGraphNav();
+}
+
+function updateGraphNav() {
+  const panel = document.getElementById('graphNav');
+  const btns = document.getElementById('graphNavButtons');
+  if (!panel || !btns) return;
+
+  // Показывать ТОЛЬКО после завершения Deep Dive (Core Job изучена)
+  const deepDiveDone = state.blocksCompleted.includes('block3_deepdive');
+
+  if (!deepDiveDone) {
+    panel.classList.add('hidden');
+    return;
+  }
+
+  panel.classList.remove('hidden');
+  const cur = state.currentBlock;
+  let html = '';
+
+  // Big Job
+  const bigJob = state.card.higherLevelResult;
+  if (bigJob) {
+    const active = cur === 'block3_lightdive';
+    html += `<button onclick="navTo('block3_lightdive','bigJob')" style="font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px solid ${active ? 'var(--accent)' : '#c5ddf8'}; background: ${active ? 'var(--accent-light)' : 'white'}; color: var(--accent); cursor: pointer; font-weight: ${active ? '600' : '400'};">🔼 Big Job: ${bigJob}</button>`;
+  } else {
+    const onTimeline = cur === 'block4_timeline';
+    html += `<button ${onTimeline ? 'disabled title="Задай первый вопрос — AI выявит Big Job"' : `onclick="navTo('block4_timeline','bigJob')"`} style="font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px dashed var(--border); background: #f8f9fb; color: var(--text-muted); cursor: ${onTimeline ? 'default' : 'pointer'}; opacity: ${onTimeline ? '0.6' : '1'};">🔼 Big Job ?</button>`;
+  }
+
+  // Timeline
+  const timelineDone = state.blocksCompleted.includes('block4_timeline');
+  const timelineActive = cur === 'block4_timeline';
+  html += `<button onclick="navTo('block4_timeline')" style="font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px solid ${timelineActive ? 'var(--accent)' : timelineDone ? '#a8dab5' : '#fde293'}; background: ${timelineActive ? 'var(--accent-light)' : timelineDone ? 'var(--green-light)' : 'var(--amber-light)'}; color: ${timelineActive ? 'var(--accent)' : timelineDone ? '#137333' : '#7a5b00'}; cursor: pointer;">📊 Таймлайн${timelineDone ? ' ✓' : ''}</button>`;
+
+  // Small Jobs (Light Deep Dive)
+  if (timelineDone || cur === 'block4_timeline') {
+    html += `<button onclick="navTo('block3_lightdive','smallJob')" style="font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px solid #c5ddf8; background: white; color: var(--accent); cursor: pointer;">◀▶ Small Jobs</button>`;
+  }
+
+  // Drill Down
+  const ddActive = cur === 'block3_drilldown';
+  html += `<button onclick="navTo('block3_drilldown')" style="font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px solid ${ddActive ? 'var(--accent)' : '#c5ddf8'}; background: ${ddActive ? 'var(--accent-light)' : 'white'}; color: var(--accent); cursor: pointer; font-weight: ${ddActive ? '600' : '400'};">⬇️ Drill Down</button>`;
+
+  // Close
+  html += `<button onclick="navTo('block7_close')" style="font-size: 12px; padding: 6px 12px; border-radius: 8px; border: 1px solid #a8dab5; background: var(--green-light); color: #137333; cursor: pointer;">✅ Закрыть</button>`;
+
+  btns.innerHTML = html;
+}
+
+function navTo(blockId, jobType) {
+  // Не переходить если уже на этом блоке
+  if (state.currentBlock === blockId) return;
+  if (!state.blocksCompleted.includes(state.currentBlock)) {
+    state.blocksCompleted.push(state.currentBlock);
+  }
+  // Можно будет использовать jobType ('bigJob'/'smallJob') для контекста в Light Deep Dive
+  switchBlock(blockId);
+}
+
+function acceptSuggestedMove() {
+  if (state.suggestedNextBlock) {
+    // Отмечаем текущий как done
+    if (!state.blocksCompleted.includes(state.currentBlock)) {
+      state.blocksCompleted.push(state.currentBlock);
+    }
+    switchBlock(state.suggestedNextBlock);
+  }
+}
+
+// Обработка нескольких решений
+function handleMultipleSolutions(detectedSolution) {
+  // detectedSolution может быть строкой "Самокат и Лавка" или уже стоит в state
+  // Разбиваем на части по "и", "," и похожим
+  const raw = detectedSolution || state.solution || '';
+  const parts = raw.split(/\s*[,\/|&]\s*|\s+[иИ]\s+/).map(s => s.trim()).filter(s => s.length > 2);
+
+  if (parts.length < 2) return; // не несколько — выходим
+
+  // Добавляем в список только новые
+  parts.forEach(name => {
+    if (!state.solutions.find(s => s.name === name)) {
+      state.solutions.push({ name, done: false });
+    }
+  });
+
+  renderSolutionsTabs();
+}
+
+function renderSolutionsTabs() {
+  const container = document.getElementById('solutionsTabs');
+  const markBtn = document.getElementById('markDoneBtn');
+  if (!container) return;
+  if (state.solutions.length < 2) {
+    container.classList.add('hidden');
+    if (markBtn) markBtn.classList.add('hidden');
+    return;
+  }
+
+  container.classList.remove('hidden');
+  if (markBtn) markBtn.classList.remove('hidden');
+
+  container.innerHTML = `
+    <div class="text-xs text-gray-500 mb-1">Несколько решений — исследуем каждое отдельно:</div>
+    <div class="flex flex-wrap gap-1.5">
+      ${state.solutions.map((s, i) => `
+        <button
+          onclick="selectSolution(${i})"
+          class="text-xs px-2 py-1 rounded border transition-colors ${s.name === state.solution ? 'bg-blue-100 border-blue-400 text-blue-700 font-medium' : 'border-gray-200 text-gray-500 hover:border-gray-400'} ${s.done ? 'opacity-40' : ''}"
+        >${s.done ? '✓ ' : ''}${s.name}</button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function selectSolution(idx) {
+  const sol = state.solutions[idx];
+  if (!sol) return;
+
+  // Сохраняем предыдущее как oldSolution
+  state.oldSolution = state.solution;
+  state.solution = sol.name;
+
+  // Сбрасываем заданные вопросы для block3_deepdive — начинаем заново для нового решения
+  state.askedQuestions['block3_deepdive'] = new Set();
+
+  // Переходим в block3_deepdive
+  switchBlock('block3_deepdive');
+  renderSolutionsTabs();
+
+  addTranscriptMsg('ai', `→ Исследуем решение: "${sol.name}". Блок 3 начат заново для этого решения.`);
+}
+
+function markSolutionDone() {
+  const sol = state.solutions.find(s => s.name === state.solution);
+  if (sol) {
+    sol.done = true;
+    renderSolutionsTabs();
+    // Предлагаем следующее незавершённое решение
+    const next = state.solutions.find(s => !s.done);
+    if (next) {
+      addTranscriptMsg('ai', `Решение "${sol.name}" исследовано. Следующее: "${next.name}" — нажми на него чтобы начать.`);
+    }
+  }
+}
+
+function setJobType(type) {
+  state.card.jobType = type;
+  ['frequency', 'sequential'].forEach(t => {
+    const btn = document.getElementById(`jobtype-${t}`);
+    if (t === type) {
+      btn.style.cssText = 'font-size: 12px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent-light); color: var(--accent); font-weight: 500; cursor: pointer;';
+    } else {
+      btn.style.cssText = 'font-size: 12px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: white; color: var(--text-secondary); cursor: pointer;';
+    }
+  });
+}
+
+function copyQuestion() {
+  const q = document.getElementById('nextQuestion').textContent;
+  if (q && q !== '—') {
+    navigator.clipboard.writeText(q);
+    const btn = document.getElementById('copyQuestionBtn');
+    btn.textContent = 'Скопировано!';
+    setTimeout(() => btn.textContent = 'Скопировать вопрос', 1500);
+  }
+}
+
+function clearTranscript() {
+  state.transcript = [];
+  const container = document.getElementById('transcript');
+  container.innerHTML = '<div class="text-center text-gray-400 text-xs py-8">Транскрипт очищен</div>';
+}
+
+function clearCard() {
+  if (!confirm('Сбросить карточку?')) return;
+  const fields = ['higherLevelResult','coreJob','context','trigger','expectedResult','successCriteria','activatingKnowledge','problem','value','ahaMoment','barriers','cost','emotionNeg','emotionPos','frequency','importance','satisfaction','alternatives'];
+  fields.forEach(f => {
+    state.card[f] = '';
+    const prefix = f === 'emotionNeg' ? 'card-emotionNeg' : f === 'emotionPos' ? 'card-emotionPos' : `card-${f}`;
+    const el = document.getElementById(prefix);
+    if (el) { el.textContent = ''; el.classList.remove('filled'); el.classList.remove('filled-manual'); el.setAttribute('data-empty', 'true'); }
+  });
+}
+
+function addJob() {
+  const name = prompt('Название работы:');
+  if (!name) return;
+  state.detectedJobs.push({ name, done: false, solution: '' });
+  renderJobs();
+}
+
+function renderJobs() {
+  const container = document.getElementById('jobsList');
+  if (state.detectedJobs.length === 0) {
+    container.innerHTML = '<div class="text-xs text-gray-400 text-center py-2">Заполнится в блоке 2</div>';
+    return;
+  }
+  container.innerHTML = state.detectedJobs.map((j, i) => `
+    <div class="flex items-start gap-2 py-1.5 border-b border-gray-50 last:border-0">
+      <div class="flex-1 min-w-0">
+        <div class="text-sm text-gray-700 ${j.done ? 'line-through opacity-50' : ''} ${j.name === state.selectedJob ? 'font-medium text-blue-700' : ''}">${j.name}</div>
+        ${j.solution ? `<div class="text-xs text-gray-400 mt-0.5">→ ${j.solution}</div>` : ''}
+      </div>
+      <div class="flex gap-1 shrink-0">
+        ${!j.done ? `<button onclick="selectJob(${i})" class="text-xs px-2 py-0.5 rounded border ${j.name === state.selectedJob ? 'bg-blue-100 border-blue-300 text-blue-600' : 'border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600'}">
+          ${j.name === state.selectedJob ? 'Активна' : 'Исследовать'}
+        </button>` : '<span class="text-xs text-green-500">✓</span>'}
+        <button onclick="removeJob(${i})" class="text-xs text-gray-300 hover:text-red-400 px-1">×</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function selectJob(i) {
+  const job = state.detectedJobs[i];
+  if (!job || job.done) return;
+
+  state.selectedJob = job.name;
+  state.jobHypothesis = job.name; // используем как hypothesis для fillVars
+
+  // Сбрасываем заданные вопросы блока 3 — начинаем заново для новой работы
+  state.askedQuestions['block3_deepdive'] = new Set();
+  state.askedQuestions['block3_drilldown'] = new Set();
+
+  // Переходим в блок приоритизации если решение ещё не известно
+  if (!job.solution) {
+    switchBlock('block2_priority');
+  } else {
+    state.solution = job.solution;
+    switchBlock('block3_deepdive');
+  }
+
+  renderJobs();
+  addTranscriptMsg('ai', `→ Исследуем работу: "${job.name}".`);
+}
+
+function markJobDone() {
+  const job = state.detectedJobs.find(j => j.name === state.selectedJob);
+  if (job) {
+    job.done = true;
+    renderJobs();
+    const next = state.detectedJobs.find(j => !j.done);
+    const hint = document.getElementById('nextJobHint');
+    if (next) {
+      if (hint) hint.classList.remove('hidden');
+      addTranscriptMsg('ai', `Работа "${job.name}" исследована. Осталось: "${next.name}". Нажми «Исследовать» рядом с ней.`);
+    } else {
+      if (hint) hint.classList.add('hidden');
+      addTranscriptMsg('ai', `Все работы исследованы. Переходим к Таймлайну.`);
+      switchBlock('block4_timeline');
+    }
+  }
+}
+
+function removeJob(i) {
+  state.detectedJobs.splice(i, 1);
+  renderJobs();
+}
+
+// ==============================
+// ЭКСПОРТ
+// ==============================
+function exportCard() {
+  const c = state.card;
+  const jobs = state.detectedJobs.map(j => `- ${j.done ? '✅' : '☐'} ${j.name}${j.solution ? ` → ${j.solution}` : ''}`).join('\n') || '—';
+  const transcript = state.transcript
+    .filter(m => m.role !== 'ai')
+    .map(m => `**${m.role === 'respondent' ? 'Респондент' : 'Интервьюер'}** (${m.timestamp}): ${m.text}`)
+    .join('\n\n');
+
+  const md = `# JTBD Interview Card
+*Дата: ${new Date().toLocaleDateString('ru')}*
+
+## Карточка работы
+
+| Атрибут | Значение |
+|---------|----------|
+| **Ожидаемый результат** | ${c.expectedResult || '—'} |
+| **Критерии успеха** | ${c.successCriteria || '—'} |
+| **Активирующее знание** | ${c.activatingKnowledge || '—'} |
+| **Контекст** | ${c.context || '—'} |
+| **Триггер** | ${c.trigger || '—'} |
+| **Ожидаемый результат выше уровнем** | ${c.higherLevelResult || '—'} |
+| **Core Job** | ${c.coreJob || '—'} |
+| **Тип работы** | ${c.jobType === 'frequency' ? 'Частотная' : c.jobType === 'sequential' ? 'Последовательная' : '—'} |
+| **Позитивные эмоции** | ${c.emotionPos || '—'} |
+| **Негативные эмоции (до)** | ${c.emotionNeg || '—'} |
+| **Важность** | ${c.importance || '—'}/10 |
+| **Удовлетворённость** | ${c.satisfaction || '—'}/10 |
+| **Ценность** | ${c.value || '—'} |
+| **Aha-момент** | ${c.ahaMoment || '—'} |
+| **Стоимость** | ${c.cost || '—'} |
+| **Проблема** | ${c.problem || '—'} |
+| **Барьеры к решению** | ${c.barriers || '—'} |
+| **Альтернативы** | ${c.alternatives || '—'} |
+| **Частотность** | ${c.frequency || '—'} |
+
+## Список работ
+
+${jobs}
+
+## Транскрипт
+
+${transcript || '—'}
+`;
+
+  document.getElementById('exportText').value = md;
+  document.getElementById('exportModal').classList.remove('hidden');
+}
+
+function closeExport() {
+  document.getElementById('exportModal').classList.add('hidden');
+}
+
+function copyExport() {
+  const text = document.getElementById('exportText').value;
+  navigator.clipboard.writeText(text);
+  const btn = event.target;
+  btn.textContent = 'Скопировано!';
+  setTimeout(() => btn.textContent = 'Скопировать', 1500);
+}
+
+// Placeholder для contenteditable
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[contenteditable][data-placeholder]').forEach(el => {
+    if (!el.textContent.trim()) el.setAttribute('data-empty', 'true');
+    el.addEventListener('focus', () => el.removeAttribute('data-empty'));
+    el.addEventListener('blur', () => {
+      if (!el.textContent.trim()) {
+        el.setAttribute('data-empty', 'true');
+        el.classList.remove('filled-manual');
+      } else {
+        el.classList.add('filled-manual');
+      }
+    });
+  });
+});
+</script>
+
+<style>
+[contenteditable][data-empty="true"]:before {
+  content: attr(data-placeholder);
+  color: #9ca3af;
+  pointer-events: none;
+}
+</style>
+
+</body>
+</html>

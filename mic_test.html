@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<body>
+<button onclick="test()">Тест микрофона</button>
+<div id="result" style="margin-top:20px;font-size:16px"></div>
+<script>
+async function test() {
+  const r = document.getElementById('result');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    r.innerHTML = '✅ Микрофон работает!';
+    stream.getTracks().forEach(t => t.stop());
+  } catch(e) {
+    r.innerHTML = '❌ Ошибка: ' + e.name + ' — ' + e.message;
+  }
+}
+</script>
+</body>
+</html>
